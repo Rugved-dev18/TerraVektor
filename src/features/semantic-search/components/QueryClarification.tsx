@@ -102,8 +102,27 @@ export const QueryClarification: React.FC<QueryClarificationProps> = ({
           </div>
           {queryPlan.locationStatus === 'unresolved' ? (
             <div className="flex items-center space-x-1.5">
-              <XCircle className="w-3.5 h-3.5 text-rose-500" />
-              <span className="text-xs text-rose-600 font-medium">Location Not Found</span>
+              {queryPlan.errorType === 'rate_limited' ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-xs text-amber-600 font-medium">Rate Limited</span>
+                </>
+              ) : queryPlan.errorType === 'rejected' ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-xs text-amber-600 font-medium">Service Rejected</span>
+                </>
+              ) : queryPlan.errorType === 'timeout' || queryPlan.errorType === 'network_error' ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-xs text-amber-600 font-medium">Unavailable</span>
+                </>
+              ) : (
+                <>
+                  <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                  <span className="text-xs text-rose-600 font-medium">Location Not Found</span>
+                </>
+              )}
             </div>
           ) : queryPlan.locationStatus === 'ambiguous' ? (
             <div className="flex items-center space-x-1.5">

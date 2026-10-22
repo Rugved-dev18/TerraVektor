@@ -24,6 +24,8 @@ export function parseQuery(query: string): QueryPlan {
     missingFields.push('location');
   }
 
+  // CRITICAL: Only mark temporal_range as missing if genuinely not parsed
+  // Do not mark as missing if dates are successfully extracted
   if (!temporalResult.startDate || !temporalResult.endDate) {
     missingFields.push('temporal_range');
   }
@@ -104,14 +106,21 @@ export async function parseQueryAsync(query: string): Promise<QueryPlan> {
           plan.ambiguousFields.push('location_selection');
         }
       } else {
-        // Unresolved
+        // Unresolved - distinguish between service errors and genuine not-found
         plan.aoi = null;
         plan.locationStatus = 'unresolved';
         plan.locationError = geoResult.message;
         plan.errorType = geoResult.errorType;
-        if (!plan.missingFields.includes('location')) {
-          plan.missingFields.push('location');
+
+        // CRITICAL: Only add 'location' to missingFields for genuine not-found, not rate-limit/rejection/timeout
+        // This prevents converting a rate-limit error into "LOCATION NOT FOUND"
+        if (!geoResult.errorType || geoResult.errorType === 'network_error') {
+          if (!plan.missingFields.includes('location')) {
+            plan.missingFields.push('location');
+          }
         }
+        // For rate_limited, rejected, or timeout, keep location in plan but mark as unresolved
+        // This allows manual AOI selection or preset fallback
       }
     } catch (err) {
       console.error('[parseQueryAsync] Error resolving location:', err);

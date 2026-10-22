@@ -202,6 +202,9 @@ const locationCache = new Map<string, ServerCacheEntry>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_ENTRIES = 1000;
 
+// In-flight request deduplication to prevent duplicate geocoding requests for the same query
+const inFlightRequests = new Map<string, Promise<any>>();
+
 let lastNominatimRequestTime = 0;
 const MIN_REQUEST_INTERVAL_MS = 1000;
 
@@ -250,7 +253,7 @@ async function fetchNominatim(query: string, limit = 8): Promise<NominatimFetchO
       headers: {
         'Accept': 'application/json',
         'Accept-Language': 'en',
-        'User-Agent': 'TerraVektor/1.0 (Geospatial Investigation Platform - geospatial@terracorp.com)'
+        'User-Agent': 'TerraVektor/1.0 (Geospatial Investigation Platform - https://github.com/terracorp/terra-vektor)'
       },
       signal: AbortSignal.timeout(8000)
     });
@@ -418,11 +421,18 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     locationCache.delete(cacheKey);
   }
 
-  // 2. Clean prefixes
+  // 2. Check for in-flight request to prevent duplicate geocoding calls
+  if (inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey);
+  }
+
+  // 3. Create the actual resolution promise
+  const resolutionPromise = (async () => {
+  // 4. Clean prefixes
   const cleaned = cleanLocationQuery(trimmed);
   const isExplicitForeign = hasExplicitForeignContext(trimmed);
 
-  // 3. Build prioritized search query variants (e.g. 'Nashik, Maharashtra, India', 'Nashik, India', 'Nashik')
+  // 5. Build prioritized search query variants (e.g. 'Nashik, Maharashtra, India', 'Nashik, India', 'Nashik')
   const queriesToTry: string[] = [];
   const lowerCleaned = cleaned.toLowerCase();
 
@@ -441,7 +451,7 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     queriesToTry.push(trimmed);
   }
 
-  // 4. Query OpenStreetMap Nominatim with safe error discrimination
+  // 6. Query OpenStreetMap Nominatim with safe error discrimination
   let rawResults: NominatimRawResult[] = [];
   let upstreamError: string | null = null;
   let upstreamErrorType: 'rate_limited' | 'rejected' | 'timeout' | 'network_error' | undefined = undefined;
@@ -462,8 +472,9 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     }
   }
 
-  // 5. Fallback to AOI presets if geocoding fails and location matches a preset
-  if (rawResults.length === 0 && !upstreamErrorType) {
+  // 7. Fallback to AOI presets if geocoding fails and location matches a preset
+  // IMPORTANT: Also use preset during rate-limit/rejection to provide graceful degradation
+  if (rawResults.length === 0) {
     const lowerCleaned = cleaned.toLowerCase();
     if (AOI_PRESETS[lowerCleaned]) {
       const presetBbox = AOI_PRESETS[lowerCleaned];
@@ -485,17 +496,17 @@ async function resolveGeographicLocation(query: string): Promise<any> {
         display_name: `${cleaned.charAt(0).toUpperCase() + cleaned.slice(1)}, India (AOI Preset)`,
         address: { country: 'India', state: 'Maharashtra' },
         boundingbox: [
-          presetBbox[1].toString(),
-          presetBbox[0].toString(),
-          presetBbox[3].toString(),
-          presetBbox[2].toString()
+          presetBbox[1].toString(), // south
+          presetBbox[3].toString(), // north
+          presetBbox[0].toString(), // west
+          presetBbox[2].toString()  // east
         ]
       }];
-      console.log(`[LocationResolver] Using AOI preset for: ${cleaned}`);
+      console.log(`[LocationResolver] Using AOI preset for: ${cleaned} (geocoding ${upstreamErrorType || 'failed'})`);
     }
   }
 
-  // 6. Parse & Validate candidates
+  // 8. Parse & Validate candidates
   const parsedCandidates: any[] = [];
   for (const raw of rawResults) {
     const loc = parseNominatimItem(raw);
@@ -527,7 +538,7 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     return unresolvedResponse;
   }
 
-  // 6. India-First Resolution logic
+  // 9. India-First Resolution logic
   let activeCandidates = parsedCandidates;
   if (!isExplicitForeign) {
     const indianCandidates = parsedCandidates.filter(c => c.countryCode === 'IN');
@@ -536,7 +547,7 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     }
   }
 
-  // 7. Cluster candidates into distinct geographic places
+  // 10. Cluster candidates into distinct geographic places
   const distinctCandidates: any[] = [];
   for (const cand of activeCandidates) {
     const exists = distinctCandidates.some(d => !areDistinctLocations(d, cand));
@@ -614,7 +625,7 @@ async function resolveGeographicLocation(query: string): Promise<any> {
     };
   }
 
-  // 8. Store in 24-hour cache
+  // 11. Store in 24-hour cache
   if (locationCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = locationCache.keys().next().value;
     if (oldestKey) locationCache.delete(oldestKey);
@@ -625,6 +636,17 @@ async function resolveGeographicLocation(query: string): Promise<any> {
   });
 
   return finalResponse;
+  })();
+
+  // Register the promise in the in-flight map
+  inFlightRequests.set(cacheKey, resolutionPromise);
+
+  // Clean up the in-flight map when the promise completes
+  resolutionPromise.finally(() => {
+    inFlightRequests.delete(cacheKey);
+  });
+
+  return resolutionPromise;
 }
 
 const __filename = fileURLToPath(import.meta.url);

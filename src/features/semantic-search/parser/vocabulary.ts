@@ -137,7 +137,10 @@ export const LOCATION_PREFIXES = [
   'city of',
   'around the region of',
   'near the region of',
-  'in the region of'
+  'in the region of',
+  'the region of',
+  'the area of',
+  'the city of'
 ];
 
 export const UNSUPPORTED_DOMAINS = [

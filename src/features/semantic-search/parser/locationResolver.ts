@@ -307,6 +307,9 @@ const locationCache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_ENTRIES = 1000;
 
+// In-flight request deduplication to prevent duplicate geocoding requests for the same query
+const inFlightRequests = new Map<string, Promise<any>>();
+
 export function clearLocationCache(): void {
   locationCache.clear();
 }
@@ -409,7 +412,7 @@ async function fetchNominatim(query: string, limit = 8): Promise<NominatimFetchO
       headers: {
         'Accept': 'application/json',
         'Accept-Language': 'en',
-        'User-Agent': 'TerraVektor/1.0 (Geospatial Investigation Platform)'
+        'User-Agent': 'TerraVektor/1.0 (Geospatial Investigation Platform - https://github.com/terracorp/terra-vektor)'
       },
       signal: AbortSignal.timeout(8000)
     });
@@ -576,40 +579,7 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     };
   }
 
-  // 1. Client-Side Guard: Geocoding MUST remain strictly server-side
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch(`/api/location/resolve?q=${encodeURIComponent(trimmed)}`, {
-        headers: { 'Accept': 'application/json' }
-      });
-      if (res.ok) {
-        const data: LocationResolutionResponse = await res.json();
-        return data;
-      }
-      const errJson = await res.json().catch(() => ({}));
-      return {
-        status: 'unresolved',
-        resolved: false,
-        query: trimmed,
-        locationText: trimmed,
-        message: errJson.message || `Geocoding service returned HTTP ${res.status}`,
-        errorType: res.status === 429 ? 'rate_limited' : res.status === 403 ? 'rejected' : 'network_error',
-        execution_time_ms: Date.now() - startTime
-      };
-    } catch {
-      return {
-        status: 'unresolved',
-        resolved: false,
-        query: trimmed,
-        locationText: trimmed,
-        message: 'Geocoding service temporarily unavailable',
-        errorType: 'timeout',
-        execution_time_ms: Date.now() - startTime
-      };
-    }
-  }
-
-  // 2. Check 24-hour in-memory cache
+  // 1. Check 24-hour in-memory cache
   const cacheKey = trimmed.toLowerCase();
   if (locationCache.has(cacheKey)) {
     const entry = locationCache.get(cacheKey)!;
@@ -623,11 +593,60 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     locationCache.delete(cacheKey);
   }
 
-  // 3. Clean prefixes for search
+  // 2. Check for in-flight request to prevent duplicate geocoding calls
+  if (inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey)!;
+  }
+
+  // 3. Client-Side Guard: Geocoding MUST remain strictly server-side
+  if (typeof window !== 'undefined') {
+    const clientPromise = (async () => {
+      try {
+        const res = await fetch(`/api/location/resolve?q=${encodeURIComponent(trimmed)}`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        if (res.ok) {
+          const data: LocationResolutionResponse = await res.json();
+          return data;
+        }
+        const errJson = await res.json().catch(() => ({}));
+        return {
+          status: 'unresolved' as const,
+          resolved: false,
+          query: trimmed,
+          locationText: trimmed,
+          message: errJson.message || `Geocoding service returned HTTP ${res.status}`,
+          errorType: (res.status === 429 ? 'rate_limited' : res.status === 403 ? 'rejected' : 'network_error') as 'rate_limited' | 'rejected' | 'timeout' | 'network_error',
+          execution_time_ms: Date.now() - startTime
+        };
+      } catch {
+        return {
+          status: 'unresolved' as const,
+          resolved: false,
+          query: trimmed,
+          locationText: trimmed,
+          message: 'Geocoding service temporarily unavailable',
+          errorType: 'timeout' as const,
+          execution_time_ms: Date.now() - startTime
+        };
+      }
+    })();
+
+    inFlightRequests.set(cacheKey, clientPromise);
+    clientPromise.finally(() => {
+      inFlightRequests.delete(cacheKey);
+    });
+
+    return clientPromise;
+  }
+
+  // 4. Server-side resolution
+  const serverPromise = (async () => {
+  // 4. Clean prefixes for search
   const cleaned = cleanLocationQuery(trimmed);
   const isExplicitForeign = hasExplicitForeignContext(trimmed);
 
-  // 4. Build prioritized search query variants (e.g., 'Nashik, Maharashtra, India', 'Nashik, India', 'Nashik')
+  // 5. Build prioritized search query variants (e.g., 'Nashik, Maharashtra, India', 'Nashik, India', 'Nashik')
   const queriesToTry: string[] = [];
   const lowerCleaned = cleaned.toLowerCase();
 
@@ -646,7 +665,7 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     queriesToTry.push(trimmed);
   }
 
-  // 5. Query OpenStreetMap Nominatim with safe error discrimination
+  // 6. Query OpenStreetMap Nominatim with safe error discrimination
   let rawResults: NominatimRawResult[] = [];
   let upstreamError: string | null = null;
   let upstreamErrorType: 'rate_limited' | 'rejected' | 'timeout' | 'network_error' | undefined = undefined;
@@ -668,7 +687,41 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     }
   }
 
-  // 6. Parse & Validate candidates
+  // 7. Fallback to AOI presets if geocoding fails and location matches a preset
+  // IMPORTANT: Also use preset during rate-limit/rejection to provide graceful degradation
+  if (rawResults.length === 0) {
+    const lowerCleaned = cleaned.toLowerCase();
+    if (AOI_PRESETS[lowerCleaned]) {
+      const presetBbox = AOI_PRESETS[lowerCleaned];
+      const centerLat = (presetBbox[1] + presetBbox[3]) / 2;
+      const centerLon = (presetBbox[0] + presetBbox[2]) / 2;
+      rawResults = [{
+        place_id: 0,
+        licence: '© OpenStreetMap contributors',
+        osm_type: 'relation',
+        osm_id: 0,
+        lat: centerLat.toString(),
+        lon: centerLon.toString(),
+        category: 'boundary',
+        type: 'administrative',
+        place_rank: 16,
+        importance: 0.9,
+        addresstype: 'city',
+        name: cleaned.charAt(0).toUpperCase() + cleaned.slice(1),
+        display_name: `${cleaned.charAt(0).toUpperCase() + cleaned.slice(1)}, India (AOI Preset)`,
+        address: { country: 'India', state: 'Maharashtra' },
+        boundingbox: [
+          presetBbox[1].toString(), // south
+          presetBbox[3].toString(), // north
+          presetBbox[0].toString(), // west
+          presetBbox[2].toString()  // east
+        ]
+      }];
+      console.log(`[LocationResolver] Using AOI preset for: ${cleaned} (geocoding ${upstreamErrorType || 'failed'})`);
+    }
+  }
+
+  // 8. Parse & Validate candidates
   const parsedCandidates: ResolvedLocation[] = [];
   for (const raw of rawResults) {
     const loc = parseNominatimItem(raw);
@@ -701,7 +754,7 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     return unresolvedResponse;
   }
 
-  // 7. India-First Resolution logic
+  // 9. India-First Resolution logic
   let activeCandidates = parsedCandidates;
   if (!isExplicitForeign) {
     const indianCandidates = parsedCandidates.filter(c => c.countryCode === 'IN');
@@ -710,7 +763,7 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     }
   }
 
-  // 8. Cluster candidates into distinct geographic places
+  // 10. Cluster candidates into distinct geographic places
   const distinctCandidates: ResolvedLocation[] = [];
   for (const cand of activeCandidates) {
     const exists = distinctCandidates.some(d => !areDistinctLocations(d, cand));
@@ -789,7 +842,7 @@ export async function resolveGeographicLocation(query: string): Promise<Location
     };
   }
 
-  // 9. Store in 24-hour cache
+  // 11. Store in 24-hour cache
   if (locationCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = locationCache.keys().next().value;
     if (oldestKey) locationCache.delete(oldestKey);
@@ -800,4 +853,15 @@ export async function resolveGeographicLocation(query: string): Promise<Location
   });
 
   return finalResponse;
+  })();
+
+  // Register the server promise in the in-flight map
+  inFlightRequests.set(cacheKey, serverPromise);
+
+  // Clean up the in-flight map when the promise completes
+  serverPromise.finally(() => {
+    inFlightRequests.delete(cacheKey);
+  });
+
+  return serverPromise;
 }
