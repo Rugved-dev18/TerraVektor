@@ -54,31 +54,13 @@ The app is a single Node.js process: an Express API plus a React/Vite frontend s
 
 ## Architecture
 
-```
-┌────────────────────────────────────────────────────────────┐
-│              React 18 + TypeScript + Vite SPA              │
-│  src/app · src/pages · src/features · src/components       │
-│  Leaflet / MapLibre GL / Google Maps (optional) / Recharts │
-└──────────────────────────┬─────────────────────────────────┘
-                           │ REST (/api/*), same origin
-                           ▼
-┌────────────────────────────────────────────────────────────┐
-│            Express + tsx — server.ts (~5k lines)           │
-│  Routes · CDSE OData client + Keycloak auth · in-memory    │
-│  cache/store · spectral index engine (NDVI/NDBI/NDWI)      │
-│  NL query parser · Nominatim geocoder · SVG mask renderer  │
-│  Dev: Vite middleware · Prod: express.static(dist)         │
-└───────┬──────────────────────────────┬─────────────────────┘
-        │ HTTPS                        │ HTTPS (optional)
-        ▼                              ▼
- Copernicus CDSE                 OpenStreetMap
- OData catalogue +                Nominatim
- sentinel-cogs (rasters)          geocoder
-        │
-        ▼ (optional, RASTER_SERVICE_URL)
- Python raster microservice (rasterio/NumPy) — falls back to
- the built-in JS spectral engine when offline
-```
+
+<p align="center">
+  <img src="./architecture.gif"
+       alt="TerraVektor System Architecture"
+       width="900"/>
+</p>
+
 
 - **Frontend** is organized by feature: `src/features/discovery` (AOI selection, Leaflet map), `src/features/investigation` (Google Maps context view, temporal evidence), `src/features/semantic-search` (NL query parser with tests).
 - **Backend** is a single file, `server.ts`, which mounts Vite in dev middleware mode or serves `dist/` when `NODE_ENV=production`.
