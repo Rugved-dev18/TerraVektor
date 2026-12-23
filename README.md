@@ -52,7 +52,7 @@ The app is a single Node.js process: an Express API plus a React/Vite frontend s
 - **Demo mode** — `DEMO_MODE=true`, `?demo_mode=true`, or the UI toggle forces synthetic data without CDSE access
 - **Exports** — PDF export of change analysis and evidence image export (client-side, jsPDF/html2canvas)
 
-## Architecture
+## System Architecture
 
 
 <p align="center">
