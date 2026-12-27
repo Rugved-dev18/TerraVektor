@@ -7,11 +7,22 @@ import { describe, it, expect } from 'vitest';
 import { parseTemporal } from './temporalParser';
 
 describe('Temporal Parser - Independent Parsing', () => {
+  it.each([
+    ['February 2023', '2023-02-28'],
+    ['February 2024', '2024-02-29'],
+    ['April 2024', '2024-04-30'],
+    ['October 2024', '2024-10-31'],
+  ])('includes the last day of %s', (end, expected) => {
+    const result = parseTemporal(`between January 2023 and ${end}`);
+    expect(result.startDate).toBe('2023-01-01');
+    expect(result.endDate).toBe(expected);
+  });
+
   it('should parse "between May 2024 and March 2025" correctly', () => {
     const result = parseTemporal('between May 2024 and March 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -20,7 +31,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('from January 2024 to January 2026');
 
     expect(result.startDate).toBe('2024-01-01');
-    expect(result.endDate).toBe('2026-01-28');
+    expect(result.endDate).toBe('2026-01-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -29,7 +40,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('March 2024 through March 2026');
 
     expect(result.startDate).toBe('2024-03-01');
-    expect(result.endDate).toBe('2026-03-28');
+    expect(result.endDate).toBe('2026-03-31');
     expect(result.confidence).toBe(0.95);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -75,7 +86,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('Show New construction around Mumbai between May 2024 and March 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -84,13 +95,13 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('BETWEEN MAY 2024 AND MARCH 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
   });
 
   it('should handle abbreviated month names', () => {
     const result = parseTemporal('between Jan 2024 and Mar 2025');
 
     expect(result.startDate).toBe('2024-01-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
   });
 });
