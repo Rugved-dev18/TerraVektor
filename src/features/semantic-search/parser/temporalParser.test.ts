@@ -11,7 +11,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('between May 2024 and March 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -20,7 +20,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('from January 2024 to January 2026');
 
     expect(result.startDate).toBe('2024-01-01');
-    expect(result.endDate).toBe('2026-01-28');
+    expect(result.endDate).toBe('2026-01-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -29,7 +29,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('March 2024 through March 2026');
 
     expect(result.startDate).toBe('2024-03-01');
-    expect(result.endDate).toBe('2026-03-28');
+    expect(result.endDate).toBe('2026-03-31');
     expect(result.confidence).toBe(0.95);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -75,7 +75,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('Show New construction around Mumbai between May 2024 and March 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
     expect(result.confidence).toBe(1.0);
     expect(result.isAmbiguous).toBe(false);
   });
@@ -84,13 +84,22 @@ describe('Temporal Parser - Independent Parsing', () => {
     const result = parseTemporal('BETWEEN MAY 2024 AND MARCH 2025');
 
     expect(result.startDate).toBe('2024-05-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
   });
 
   it('should handle abbreviated month names', () => {
     const result = parseTemporal('between Jan 2024 and Mar 2025');
 
     expect(result.startDate).toBe('2024-01-01');
-    expect(result.endDate).toBe('2025-03-28');
+    expect(result.endDate).toBe('2025-03-31');
+  });
+
+  it.each([
+    ['January 2024 and October 2024', '2024-10-31'],
+    ['January 2024 and February 2024', '2024-02-29'],
+    ['January 2025 and February 2025', '2025-02-28'],
+    ['January 2024 and April 2024', '2024-04-30'],
+  ])('should use the last day of the end month for "between %s"', (range, expected) => {
+    expect(parseTemporal(`between ${range}`).endDate).toBe(expected);
   });
 });

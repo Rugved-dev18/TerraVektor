@@ -152,7 +152,8 @@ function parseMonthYearPair(
   }
 
   const startDate = `${startYear}-${String(startMonthIdx + 1).padStart(2, '0')}-01`;
-  const endDate = `${endYear}-${String(endMonthIdx + 1).padStart(2, '0')}-28`;
+  const endDay = new Date(Date.UTC(endYear, endMonthIdx + 1, 0)).getUTCDate();
+  const endDate = `${endYear}-${String(endMonthIdx + 1).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
 
   return { startDate, endDate };
 }
