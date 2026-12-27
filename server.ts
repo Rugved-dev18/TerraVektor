@@ -9,6 +9,7 @@ import * as GeoTIFF from 'geotiff';
 import { simplify as turfSimplify } from '@turf/simplify';
 import { polygon as turfPolygon } from '@turf/helpers';
 import { AOI_PRESETS } from './src/features/semantic-search/parser/vocabulary';
+import { isValidGeoJsonPolygon } from './src/utils/geojsonPolygon';
 
 function extractLocationName(query: string): string | null {
   if (!query || typeof query !== 'string') return null;
@@ -1484,7 +1485,13 @@ async function startServer() {
 
       const geojson_polygon = body.geojson_polygon;
 
-      if (!bbox && (!geojson_polygon || !geojson_polygon.coordinates)) {
+      if (geojson_polygon != null && !isValidGeoJsonPolygon(geojson_polygon)) {
+        return res.status(400).json({
+          detail: 'geojson_polygon must be a Polygon with closed rings of at least four finite numeric [lon, lat] pairs within longitude [-180, 180] and latitude [-90, 90].'
+        });
+      }
+
+      if (!bbox && !geojson_polygon) {
         return res.status(400).json({
           detail: 'Area of Interest is required. Please provide a bounding box [minLon, minLat, maxLon, maxLat] or GeoJSON polygon.'
         });
