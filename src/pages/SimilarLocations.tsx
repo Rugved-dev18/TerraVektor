@@ -9,12 +9,15 @@ import {
   Sliders
 } from 'lucide-react';
 import { getScenes } from '../services/api';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { getApiErrorMessage } from '../utils/apiError';
 import { Scene } from '../types';
 import MapView from '../components/MapView';
 
 export const SimilarLocations: React.FC = () => {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [selectedSceneId, setSelectedSceneId] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -26,6 +29,7 @@ export const SimilarLocations: React.FC = () => {
         }
       } catch (err) {
         console.error('Failed to load scenes:', err);
+        setErrorMessage(getApiErrorMessage(err, 'Failed to load scenes'));
       }
     }
     load();
@@ -57,6 +61,7 @@ export const SimilarLocations: React.FC = () => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <ErrorBanner message={errorMessage} />
       <div>
         <div className="flex items-center space-x-2 text-xs font-semibold text-teal-800 uppercase tracking-wider mb-1 font-mono">
           <MapPin className="w-3.5 h-3.5" />

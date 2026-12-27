@@ -14,6 +14,8 @@ import {
   X
 } from 'lucide-react';
 import { getScenes, ingestScene, getSceneProvenance } from '../services/api';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { getApiErrorMessage } from '../utils/apiError';
 import { Scene, ProvenanceData } from '../types';
 
 export const DataManagement: React.FC = () => {
@@ -23,6 +25,7 @@ export const DataManagement: React.FC = () => {
   const [selectedProvenance, setSelectedProvenance] = useState<ProvenanceData | null>(null);
   const [isIngesting, setIsIngesting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // New Scene Form State
   const [newSceneName, setNewSceneName] = useState('');
@@ -34,11 +37,13 @@ export const DataManagement: React.FC = () => {
 
   const loadScenes = async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const data = await getScenes();
       setScenes(data);
     } catch (err) {
       console.error('Failed to load scenes:', err);
+      setErrorMessage(getApiErrorMessage(err, 'Failed to load scenes'));
     } finally {
       setIsLoading(false);
     }
@@ -51,6 +56,7 @@ export const DataManagement: React.FC = () => {
   const handleIngest = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsIngesting(true);
+    setErrorMessage(null);
     try {
       await ingestScene({
         scene_name: newSceneName || `Scene_${Date.now()}`,
@@ -66,17 +72,20 @@ export const DataManagement: React.FC = () => {
       loadScenes();
     } catch (err) {
       console.error('Failed to ingest scene:', err);
+      setErrorMessage(getApiErrorMessage(err, 'Failed to ingest scene'));
     } finally {
       setIsIngesting(false);
     }
   };
 
   const handleViewProvenance = async (sceneId: number) => {
+    setErrorMessage(null);
     try {
       const prov = await getSceneProvenance(sceneId);
       setSelectedProvenance(prov);
     } catch (err) {
       console.error('Failed to fetch provenance:', err);
+      setErrorMessage(getApiErrorMessage(err, 'Failed to fetch provenance'));
     }
   };
 
@@ -88,6 +97,7 @@ export const DataManagement: React.FC = () => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <ErrorBanner message={errorMessage} onRetry={loadScenes} />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2 text-xs font-semibold text-teal-800 uppercase tracking-wider mb-1 font-mono">
