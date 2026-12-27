@@ -46,7 +46,7 @@ export const MapColorModeSelector: React.FC<MapColorModeSelectorProps> = ({
         {/* 1. Optical RGB */}
         <button
           type="button"
-          onClick={() => onModeChange('optical-rgb')}
+          onClick={() => onModeChange('optical-rgb')} aria-pressed={currentMode === 'optical-rgb'} aria-label="Optical RGB"
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded transition-all text-xs ${
             currentMode === 'optical-rgb'
               ? 'bg-emerald-600 text-white font-bold shadow-xs'
@@ -61,7 +61,7 @@ export const MapColorModeSelector: React.FC<MapColorModeSelectorProps> = ({
         {/* 2. C-Band SAR */}
         <button
           type="button"
-          onClick={() => onModeChange('c-band-sar')}
+          onClick={() => onModeChange('c-band-sar')} aria-pressed={currentMode === 'c-band-sar'} aria-label="C-Band SAR"
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded transition-all text-xs ${
             currentMode === 'c-band-sar'
               ? 'bg-amber-600 text-white font-bold shadow-xs'
@@ -76,7 +76,7 @@ export const MapColorModeSelector: React.FC<MapColorModeSelectorProps> = ({
         {/* 3. False Colour NIR */}
         <button
           type="button"
-          onClick={() => onModeChange('false-color-nir')}
+          onClick={() => onModeChange('false-color-nir')} aria-pressed={currentMode === 'false-color-nir'} aria-label="False Color NIR"
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded transition-all text-xs ${
             currentMode === 'false-color-nir'
               ? 'bg-rose-600 text-white font-bold shadow-xs'
@@ -185,7 +185,7 @@ export const MapColorModeSelector: React.FC<MapColorModeSelectorProps> = ({
                 <button
                   key={mode}
                   type="button"
-                  onClick={() => onModeChange(mode)}
+                  onClick={() => onModeChange(mode)} aria-pressed={currentMode === mode}
                   className={`text-[10px] px-2 py-0.5 rounded font-medium border transition-colors ${
                     currentMode === mode
                       ? 'bg-slate-900 text-white border-slate-900 font-bold'
