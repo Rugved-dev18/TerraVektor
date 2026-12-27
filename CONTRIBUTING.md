@@ -1,12 +1,10 @@
 # Contributing to TerraVektor
 
 Thanks for your interest in contributing! TerraVektor is a satellite imagery
-change-analysis platform built for the Smart India Hackathon 2026 (Problem
-Statement 26227). This guide will get you from zero to a merged PR.
+change-analysis platform built for solve one major problem: understanding how the Earth's surface changes over time using satellite imagery and AI.. This guide will get you from zero to a merged PR.
 
 ## Table of Contents
 
-- [Code of Conduct](#code-of-conduct)
 - [Getting Started](#getting-started)
 - [Project Layout](#project-layout)
 - [Development Workflow](#development-workflow)
@@ -17,12 +15,6 @@ Statement 26227). This guide will get you from zero to a merged PR.
 - [Pull Request Process](#pull-request-process)
 - [Good First Issues](#good-first-issues)
 - [Security](#security)
-
-## Code of Conduct
-
-Be respectful and constructive. Harassment of any kind will not be tolerated.
-When in doubt, ask before making large architectural changes — open an issue
-to discuss first.
 
 ## Getting Started
 
