@@ -4,7 +4,6 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Built for **Smart India Hackathon 2026 — Problem Statement 26227**.
 
 ## Table of Contents
 
