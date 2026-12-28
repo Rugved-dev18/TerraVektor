@@ -12,6 +12,7 @@ describe('Temporal Parser - Independent Parsing', () => {
     ['February 2024', '2024-02-29'],
     ['April 2024', '2024-04-30'],
     ['October 2024', '2024-10-31'],
+    ['December 2024', '2024-12-31'],
   ])('includes the last day of %s', (end, expected) => {
     const result = parseTemporal(`between January 2023 and ${end}`);
     expect(result.startDate).toBe('2023-01-01');
