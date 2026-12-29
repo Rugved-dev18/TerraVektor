@@ -83,6 +83,11 @@ Computes vegetation and surface change using pairwise Sentinel-2 spectral differ
   }
   ```
 
+If supplied, `aoi_bbox` must contain exactly four finite numbers in
+west, south, east, north order, within longitude and latitude bounds, with
+strictly increasing west/east and south/north values. Invalid input returns
+HTTP 400 with a `detail` message.
+
 ### `POST /api/change/analyze-built-up`
 Computes new urban expansion and construction candidates using $\Delta\text{NDBI}$ and $\Delta\text{NDVI}$.
 - **Request Body**:
@@ -91,10 +96,15 @@ Computes new urban expansion and construction candidates using $\Delta\text{NDBI
     "before_product_id": "scene-id-1",
     "after_product_id": "scene-id-2",
     "aoi_bbox": [73.75, 18.45, 73.95, 18.65],
-    "ndbi_threshold": 0.15,
-    "ndvi_drop_threshold": 0.10
+    "ndbi_increase_threshold": 0.15,
+    "ndvi_decrease_threshold": -0.10,
+    "min_area_pixels": 10
   }
   ```
+The same optional AOI validation applies. Index difference thresholds must be
+finite numbers: NDBI increase in [0, 2], NDVI decrease in [-2, 0].
+`min_area_pixels` must be a positive integer. Invalid values return HTTP 400.
+
 - **Response**:
   ```json
   {
@@ -146,8 +156,8 @@ Parses a natural language query into geographic bounding boxes, dates, and disco
 
 - `GET /api/scenes`: Lists ingested scenes.
 - `GET /api/scenes/:sceneId`: Scene metadata by ID.
-- `POST /api/ingest`: Ingests a new scene record.
+- `POST /api/ingest`: Ingests a new scene record. Optional latitude, longitude and cloud percentage must be finite numbers within [-90, 90], [-180, 180] and [0, 100], respectively. Resolution must be positive, acquisition date must be a parseable date string, and bbox must be a comma-separated west,south,east,north string with increasing in-range coordinates. Invalid input returns HTTP 400 with `detail`.
 - `GET /api/change/candidates`: Returns all detected change candidate records.
-- `POST /api/review/:candidateId`: Submits analyst verification (`confirmed`, `rejected`, `needs_review`).
+- `POST /api/review/:candidateId`: Submits analyst verification (`confirmed`, `rejected`, `needs_review`); an optional comment must be a string.
 - `GET /api/reviews/:candidateId`: Audit review history for a candidate.
 - `GET /api/provenance/:sceneId`: Processing lineage and pipeline audit log.

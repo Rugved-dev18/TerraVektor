@@ -10,6 +10,45 @@ import { simplify as turfSimplify } from '@turf/simplify';
 import { polygon as turfPolygon } from '@turf/helpers';
 import { AOI_PRESETS } from './src/features/semantic-search/parser/vocabulary';
 
+function boundedNumber(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function validBbox(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length !== 4) return false;
+  const [west, south, east, north] = value;
+  return boundedNumber(west, -180, 180) && boundedNumber(east, -180, 180)
+    && boundedNumber(south, -90, 90) && boundedNumber(north, -90, 90)
+    && west < east && south < north;
+}
+
+function validSceneBbox(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const parts = value.split(',').map(part => part.trim());
+  return parts.every(part => part.length > 0) && validBbox(parts.map(Number));
+}
+
+function validateIngest(body: Record<string, unknown>): string | undefined {
+  for (const [field, min, max] of [
+    ['latitude', -90, 90], ['longitude', -180, 180], ['cloud_percentage', 0, 100]
+  ] as const) {
+    if (body[field] !== undefined && !boundedNumber(body[field], min, max)) {
+      return `${field} must be a finite number between ${min} and ${max}`;
+    }
+  }
+  if (body.resolution !== undefined && (!boundedNumber(body.resolution, 0, Infinity) || body.resolution === 0)) {
+    return 'resolution must be a positive finite number';
+  }
+  if (body.acquisition_date !== undefined && (typeof body.acquisition_date !== 'string' || !Number.isFinite(Date.parse(body.acquisition_date)))) {
+    return 'acquisition_date must be a valid date string';
+  }
+  if (body.bbox !== undefined && !validSceneBbox(body.bbox)) {
+    return 'bbox must be four comma-separated coordinates in west,south,east,north order';
+  }
+}
+
+const bboxError = 'aoi_bbox must be four finite coordinates in west,south,east,north order within geographic bounds';
+
 function extractLocationName(query: string): string | null {
   if (!query || typeof query !== 'string') return null;
   const lowerQuery = query.toLowerCase().trim();
@@ -844,9 +883,8 @@ scenes.forEach(scene => {
   });
 });
 
-async function startServer() {
+export async function startServer(port = Number(process.env.PORT || process.env.RENDER_PORT) || 3000) {
   const app = express();
-  const PORT = Number(process.env.PORT || process.env.RENDER_PORT) || 3000;
 
   app.use(cors());
   app.use(express.json({ limit: '50mb' }));
@@ -1016,6 +1054,8 @@ async function startServer() {
 
   app.post('/api/ingest', (req: Request, res: Response) => {
     const body = req.body || {};
+    const validationError = validateIngest(body);
+    if (validationError) return res.status(400).json({ detail: validationError });
     const existing = scenes.find(s => s.scene_name === body.scene_name);
     if (existing) {
       return res.status(400).json({ detail: 'Scene with this name already exists' });
@@ -1028,11 +1068,11 @@ async function startServer() {
       scene_name: body.scene_name || `Scene_${newId}_${Date.now()}`,
       sensor: body.sensor || 'Sentinel-2',
       acquisition_date: body.acquisition_date || now,
-      latitude: body.latitude || 19.0760,
-      longitude: body.longitude || 72.8777,
+      latitude: body.latitude ?? 19.0760,
+      longitude: body.longitude ?? 72.8777,
       bbox: body.bbox || '72.7777,18.9760,72.9777,19.1760',
       resolution: body.resolution || 10.0,
-      cloud_percentage: body.cloud_percentage || 5.0,
+      cloud_percentage: body.cloud_percentage ?? 5.0,
       file_path: body.file_path || `data/imagery/mock_scene_${newId}.tif`,
       thumbnail_path: body.thumbnail_path || `data/thumbnails/mock_scene_${newId}.jpg`,
       crs: body.crs || 'EPSG:4326',
@@ -1191,6 +1231,12 @@ async function startServer() {
   app.post('/api/review/:candidateId', (req: Request, res: Response) => {
     const candidateId = parseInt(req.params.candidateId, 10);
     const { decision, comment } = req.body || {};
+    if (!['confirmed', 'rejected', 'needs_review'].includes(decision)) {
+      return res.status(400).json({ detail: 'decision must be confirmed, rejected or needs_review' });
+    }
+    if (comment !== undefined && typeof comment !== 'string') {
+      return res.status(400).json({ detail: 'comment must be a string' });
+    }
 
     const candidate = changeCandidates.find(c => c.id === candidateId);
     if (!candidate) {
@@ -2311,6 +2357,10 @@ async function startServer() {
         return res.status(400).json({ detail: 'before_product_id and after_product_id must be different' });
       }
 
+      if (aoi_bbox !== undefined && !validBbox(aoi_bbox)) {
+        return res.status(400).json({ detail: bboxError });
+      }
+
       const explicitDemo = isExplicitDemoMode(req);
 
       // Check cache
@@ -2944,7 +2994,7 @@ async function startServer() {
 
     try {
       // Call the existing Sentinel-2 search endpoint internally on the active port (PORT=3000)
-      const targetPort = PORT || 3000;
+      const targetPort = port || 3000;
       const response = await fetch(`http://127.0.0.1:${targetPort}/api/sentinel2/search`, {
         method: 'POST',
         headers: { 
@@ -3271,7 +3321,7 @@ async function startServer() {
       try {
         let analysisRequestBody: any;
         let analysisEndpoint: string;
-        const targetPort = PORT || 3000;
+        const targetPort = port || 3000;
         
         if (parsedQuery.changeType === 'construction' || parsedQuery.changeType === 'expansion' || parsedQuery.changeType === 'built_up') {
           // Use built-up change detection endpoint
@@ -4130,6 +4180,13 @@ async function startServer() {
         });
       }
 
+      const invalid = aoi_bbox !== undefined && !validBbox(aoi_bbox) ? bboxError
+        : !boundedNumber(ndbi_increase_threshold, 0, 2) ? 'ndbi_increase_threshold must be between 0 and 2'
+        : !boundedNumber(ndvi_decrease_threshold, -2, 0) ? 'ndvi_decrease_threshold must be between -2 and 0'
+        : !Number.isSafeInteger(min_area_pixels) || min_area_pixels < 1 ? 'min_area_pixels must be a positive integer'
+        : undefined;
+      if (invalid) return res.status(400).json({ success: false, error: invalid, detail: invalid });
+
       const explicitDemo = isExplicitDemoMode(req);
 
       // Fetch product metadata from cache or CDSE
@@ -4887,9 +4944,17 @@ async function startServer() {
   app.post('/api/change/candidate-persistence', async (req: Request, res: Response) => {
     try {
       const { candidate, temporal_scenes, zone = 43, tile_bbox } = req.body;
-      if (!candidate || !Array.isArray(temporal_scenes)) {
-        return res.status(400).json({ error: 'candidate and temporal_scenes array are required' });
-      }
+      const invalid = !candidate || typeof candidate !== 'object' || Array.isArray(candidate)
+        ? 'candidate must be an object'
+        : !Array.isArray(temporal_scenes) || temporal_scenes.some(scene => !scene || typeof scene !== 'object' || Array.isArray(scene))
+          ? 'temporal_scenes must be an array of objects'
+          : !Number.isInteger(zone) || zone < 1 || zone > 60 ? 'zone must be an integer between 1 and 60'
+          : tile_bbox !== undefined && (!Array.isArray(tile_bbox) || tile_bbox.length !== 4
+            || !tile_bbox.every(value => typeof value === 'number' && Number.isFinite(value))
+            || tile_bbox[0] >= tile_bbox[2] || tile_bbox[1] >= tile_bbox[3])
+            ? 'tile_bbox must be four finite ordered UTM coordinates'
+            : undefined;
+      if (invalid) return res.status(400).json({ error: invalid, detail: invalid });
       const persistence = await computeCandidatePersistenceEvidence(
         candidate,
         temporal_scenes,
@@ -4935,8 +5000,8 @@ async function startServer() {
     });
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  const server = app.listen(port, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 
   // Cloud Run / Nginx reverse proxy stability:
@@ -4944,9 +5009,12 @@ async function startServer() {
   // Setting keepAliveTimeout to 120s and headersTimeout to 125s prevents "unexpectedly closed connection".
   server.keepAliveTimeout = 120000;
   server.headersTimeout = 125000;
+  return server;
 }
 
-startServer().catch(err => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  startServer().catch(err => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
