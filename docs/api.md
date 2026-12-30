@@ -124,7 +124,7 @@ Computes new urban expansion and construction candidates using $\Delta\text{NDBI
   ```
 
 ### `GET /api/change/mask/:analysisId` & `GET /api/change/built-up-mask/:analysisId`
-Returns an SVG change mask for spatial overlay on satellite maps.
+Returns an SVG visualization for a stored analysis. The NDVI endpoint shows aggregate change percentage and mean NDVI delta; a uniform AOI tint is not a pixel-localized change mask. Modeled fallback and demo results are labelled as such. The built-up endpoint renders stored candidate polygons, or a labelled empty overlay when geometry is unavailable. An unknown or mismatched analysis ID returns HTTP 404 instead of a synthetic hotspot.
 
 ---
 
