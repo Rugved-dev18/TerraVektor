@@ -15,6 +15,8 @@ import {
   Compass
 } from 'lucide-react';
 import { getScenes, getChangeCandidates, getHealth } from '../services/api';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { getApiErrorMessage } from '../utils/apiError';
 import { Scene, ChangeCandidate, HealthResponse } from '../types';
 import MapView from '../components/MapView';
 
@@ -27,6 +29,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const [candidates, setCandidates] = useState<ChangeCandidate[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -41,6 +44,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         setHealth(healthData);
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
+        setErrorMessage(getApiErrorMessage(err, 'Failed to load dashboard data'));
       } finally {
         setLoading(false);
       }
@@ -70,6 +74,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <ErrorBanner message={errorMessage} />
       {/* Welcome Banner */}
       <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">

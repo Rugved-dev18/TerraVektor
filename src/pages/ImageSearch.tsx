@@ -12,6 +12,8 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { imageSearch } from '../services/api';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { getApiErrorMessage } from '../utils/apiError';
 import { SearchResult } from '../types';
 
 interface SamplePatch {
@@ -60,15 +62,19 @@ export const ImageSearch: React.FC = () => {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSearch = async () => {
     setIsLoading(true);
     setHasSearched(true);
+    setErrorMessage(null);
     try {
       const response = await imageSearch(customFile || selectedPatch.id, limit);
       setResults(response.results || []);
     } catch (err) {
       console.error('Image search failed:', err);
+      setResults([]);
+      setErrorMessage(getApiErrorMessage(err, 'Image search failed'));
     } finally {
       setIsLoading(false);
     }
@@ -87,6 +93,7 @@ export const ImageSearch: React.FC = () => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <ErrorBanner message={errorMessage} onRetry={handleSearch} />
       <div>
         <div className="flex items-center space-x-2 text-xs font-semibold text-teal-800 uppercase tracking-wider mb-1 font-mono">
           <ImageIcon className="w-3.5 h-3.5" />

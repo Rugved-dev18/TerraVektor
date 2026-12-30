@@ -11,6 +11,8 @@ import {
   Filter
 } from 'lucide-react';
 import { getChangeCandidates, reviewCandidate } from '../services/api';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { getApiErrorMessage } from '../utils/apiError';
 import { ChangeCandidate } from '../types';
 
 export const ReviewQueue: React.FC = () => {
@@ -20,9 +22,11 @@ export const ReviewQueue: React.FC = () => {
   const [comment, setComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadCandidates = async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const data = await getChangeCandidates();
       setCandidates(data);
@@ -31,6 +35,7 @@ export const ReviewQueue: React.FC = () => {
       }
     } catch (err) {
       console.error('Failed to load review candidates:', err);
+      setErrorMessage(getApiErrorMessage(err, 'Failed to load review candidates'));
     } finally {
       setIsLoading(false);
     }
@@ -43,6 +48,7 @@ export const ReviewQueue: React.FC = () => {
   const handleDecision = async (decision: 'confirmed' | 'rejected' | 'needs_review') => {
     if (!selectedCandidate) return;
     setIsSubmitting(true);
+    setErrorMessage(null);
     try {
       await reviewCandidate(selectedCandidate.id, decision, comment);
       setComment('');
@@ -64,6 +70,7 @@ export const ReviewQueue: React.FC = () => {
       }
     } catch (err) {
       console.error('Failed to submit review decision:', err);
+      setErrorMessage(getApiErrorMessage(err, 'Failed to submit review decision'));
     } finally {
       setIsSubmitting(false);
     }
@@ -76,6 +83,7 @@ export const ReviewQueue: React.FC = () => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <ErrorBanner message={errorMessage} onRetry={loadCandidates} />
       <div>
         <div className="flex items-center space-x-2 text-xs font-semibold text-teal-800 uppercase tracking-wider mb-1 font-mono">
           <ClipboardCheck className="w-3.5 h-3.5" />
