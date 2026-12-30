@@ -13,11 +13,13 @@ Copy `.env.example` to `.env` if local environment overrides are needed:
 cp .env.example .env
 ```
 
+Node 20.12+ and Node 22+ load the optional `.env` at server startup. Exported shell or hosting-platform variables take precedence. On older Node 20 releases, set server variables in the shell or hosting environment instead.
+
 Key environment variables (see `.env.example` for the full list with comments). Server variables are read by `server.ts` via `process.env`; client variables are read in `src/` via `import.meta.env` and are exposed to the browser, so do not put secrets in them.
 
 Server variables (`process.env` in `server.ts`):
 - `PORT`: Server port. Takes precedence over `RENDER_PORT`; when neither is set, the server falls back to `3000`.
-- `RENDER_PORT`: Port provided by Render. Used only when `PORT` is not set.
+- `RENDER_PORT`: Optional fallback port, used only when `PORT` is not set. Render provides `PORT`.
 - `NODE_ENV`: Set to `production` to serve the built frontend from `dist/`; otherwise the Vite dev server is used.
 - `DEMO_MODE`: Set to `'true'` to force synthetic simulation data without internet connectivity.
 - `VITE_DEMO_MODE`: Also enables demo mode when set to `'true'`. Despite the `VITE_` prefix, it is read server-side via `process.env` in `server.ts` and is not exposed to the client; the frontend demo toggle is separate and uses `localStorage` and the `?demo_mode` URL parameter.

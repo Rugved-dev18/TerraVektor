@@ -97,16 +97,15 @@ cp .env.example .env   # optional — all variables have safe defaults/are optio
 
 ## Configuration
 
-All variables are optional; copy `.env.example` to `.env` to override.
+All variables are optional; copy `.env.example` to `.env` to override on Node 20.12+ or 22+. Shell/platform values take precedence; on earlier Node 20 releases, set server variables through the shell/platform instead.
 
 | Variable | Purpose | Required | Safe example |
 |---|---|---|---|
 | `PORT` | Server port | No | `3000` |
-| `RENDER_PORT` | Port override used on Render (checked after `PORT`) | No | `10000` |
+| `RENDER_PORT` | Optional fallback port (checked after `PORT`) | No | `10000` |
 | `NODE_ENV` | Set to `production` to serve the built `dist/` instead of Vite dev middleware | No | `production` |
 | `DEMO_MODE` | Force demo/synthetic data (`'true'`) | No | `true` |
 | `VITE_DEMO_MODE` | Same as `DEMO_MODE`, exposed to the client build | No | `true` |
-| `COPERNICUS_CDSE_CATALOGUE_URL` | Listed in `.env.example` but **not currently read** — the catalogue URL is hardcoded in `server.ts` | No | — |
 | `CDSE_USERNAME` / `CDSE_PASSWORD` | CDSE account credentials for authenticated OData access (password grant) | No | — |
 | `COPERNICUS_CDSE_CLIENT_ID` / `COPERNICUS_CDSE_CLIENT_SECRET` | OAuth client credentials for CDSE token endpoint | No | — |
 | `CDSE_ACCESS_TOKEN` | Pre-issued CDSE bearer token; skips token acquisition | No | — |
@@ -254,7 +253,7 @@ Implemented vs. planned — please don't assume more than this:
 - **Mock services remain:** `/api/search/semantic`, `/api/search/image`, `/api/change/analyze`, `/api/scenes`, `/api/ingest`, `/api/review`, and `/api/provenance` operate on seeded in-memory records, not a real embedding/vector pipeline (`models/` and `vector_store/` are placeholders).
 - **Real spectral pipeline:** `/api/change/analyze-sentinel2`, `/api/change/analyze-built-up`, and `/api/semantic-retrieval` do run live CDSE + spectral math, but depend on upstream raster availability and the optional Python microservice fallback.
 - **Docker image is broken** (see Troubleshooting).
-- **`COPERNICUS_CDSE_CATALOGUE_URL`** is documented in `.env.example` but unused — the endpoint is hardcoded.
+- **CDSE catalogue endpoint** is hardcoded in `server.ts`; it is not configurable through the environment.
 - Sentinel-2 is the only live data source; the seeded Landsat-8/Sentinel-2 "Scenes Archive" records are synthetic.
 
 ## Contributing
