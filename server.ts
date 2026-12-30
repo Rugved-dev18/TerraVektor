@@ -8,6 +8,7 @@ import jpeg from 'jpeg-js';
 import * as GeoTIFF from 'geotiff';
 import { simplify as turfSimplify } from '@turf/simplify';
 import { polygon as turfPolygon } from '@turf/helpers';
+import { BoundedCache } from './src/server/bounded-cache';
 import { AOI_PRESETS } from './src/features/semantic-search/parser/vocabulary';
 
 function extractLocationName(query: string): string | null {
@@ -1279,8 +1280,8 @@ async function startServer() {
     timestamp: number;
     payload: any;
   }
-  const sentinel2Cache = new Map<string, SearchCacheEntry>();
   const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour TTL
+  const sentinel2Cache = new BoundedCache<string, SearchCacheEntry>(100, CACHE_TTL_MS);
 
   // CDSE OAuth Token Management
   interface CDSETokenState {
@@ -1370,7 +1371,7 @@ async function startServer() {
     source: string;
     timestamp: number;
   }
-  const previewCache = new Map<string, PreviewCacheEntry>();
+  const previewCache = new BoundedCache<string, PreviewCacheEntry>(50, 24 * CACHE_TTL_MS);
 
   function createDemoFallbackSvg(productId: string): Buffer {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
@@ -1535,8 +1536,9 @@ async function startServer() {
         limit
       });
 
-      if (!forceRefresh && sentinel2Cache.has(cacheKey)) {
-        const cached = sentinel2Cache.get(cacheKey)!;
+      const cachedSearch = forceRefresh ? undefined : sentinel2Cache.get(cacheKey);
+      if (cachedSearch) {
+        const cached = cachedSearch;
         const ageMs = Date.now() - cached.timestamp;
         if (ageMs < CACHE_TTL_MS) {
           const cacheAgeSeconds = Math.round(ageMs / 1000);
@@ -1918,8 +1920,9 @@ async function startServer() {
     }
 
     // A. Check in-memory image cache
-    if (previewCache.has(productId)) {
-      const cached = previewCache.get(productId)!;
+    const cachedPreview = previewCache.get(productId);
+    if (cachedPreview) {
+      const cached = cachedPreview;
       res.setHeader('Content-Type', cached.contentType);
       res.setHeader('X-Preview-Source', cached.source);
       res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -2196,8 +2199,8 @@ async function startServer() {
   }
 
   // In-memory cache for change analysis results
-  const changeAnalysisCache = new Map<string, ChangeAnalysisResult>();
-  const builtUpAnalysisCache = new Map<string, any>();
+  const changeAnalysisCache = new BoundedCache<string, ChangeAnalysisResult>(100, 24 * CACHE_TTL_MS);
+  const builtUpAnalysisCache = new BoundedCache<string, any>(50, 24 * CACHE_TTL_MS);
 
   const RASTER_SERVICE_URL = process.env.RASTER_SERVICE_URL || 'http://localhost:8001';
 
@@ -2315,8 +2318,9 @@ async function startServer() {
 
       // Check cache
       const cacheKey = `${before_product_id}_${after_product_id}_${method}_${explicitDemo ? 'demo' : 'live'}`;
-      if (changeAnalysisCache.has(cacheKey)) {
-        const cached = changeAnalysisCache.get(cacheKey)!;
+      const cachedChange = changeAnalysisCache.get(cacheKey);
+      if (cachedChange) {
+        const cached = cachedChange;
         console.log(`[Change Analysis] Cache HIT for ${cacheKey}`);
         return res.json(cached);
       }
@@ -2528,8 +2532,7 @@ async function startServer() {
       };
 
       // Cache result by both cacheKey and analysisId
-      changeAnalysisCache.set(cacheKey, result);
-      changeAnalysisCache.set(analysisId, result);
+      changeAnalysisCache.set(analysisId, result, cacheKey);
 
       console.log(`[Change Analysis] Completed analysis ${analysisId} in ${Date.now() - startTime}ms`);
       res.json(result);
@@ -3650,7 +3653,7 @@ async function startServer() {
     return { baseUrl, zone };
   }
 
-  const overviewRasterCache = new Map<string, any>();
+  const overviewRasterCache = new BoundedCache<string, any>(20, CACHE_TTL_MS);
 
   function getTileUtmBbox(tileId: string): [number, number, number, number] {
     if (!tileId || tileId.length < 5) {
@@ -3666,8 +3669,9 @@ async function startServer() {
 
   async function fetchBandOverviewRaster(baseUrl: string, band: string): Promise<any> {
     const cacheKey = `${baseUrl}_${band}`;
-    if (overviewRasterCache.has(cacheKey)) {
-      return overviewRasterCache.get(cacheKey)!;
+    const cachedRaster = overviewRasterCache.get(cacheKey);
+    if (cachedRaster) {
+      return cachedRaster;
     }
     const tiff = await GeoTIFF.fromUrl(baseUrl + band + '.tif', {
       allowFullFile: false,
