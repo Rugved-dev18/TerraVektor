@@ -10,6 +10,15 @@ import { simplify as turfSimplify } from '@turf/simplify';
 import { polygon as turfPolygon } from '@turf/helpers';
 import { AOI_PRESETS } from './src/features/semantic-search/parser/vocabulary';
 
+// Load local server overrides before reading process.env. Shell/platform
+// values take precedence; a missing optional .env file is not an error.
+try {
+  process.loadEnvFile?.();
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+}
+
+
 function extractLocationName(query: string): string | null {
   if (!query || typeof query !== 'string') return null;
   const lowerQuery = query.toLowerCase().trim();
