@@ -168,7 +168,7 @@ When CDSE is unreachable the API returns `503` with `data_mode: "upstream_unavai
 
 ## API Reference
 
-Full details in [docs/api.md](docs/api.md). Summary of routes in `server.ts`:
+Full details in [docs/api.md](docs/api.md). Ingestion and change-analysis endpoints reject malformed geographic coordinates and numeric thresholds with HTTP 400 and a descriptive `detail` message. Summary of routes in `server.ts`:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
