@@ -151,3 +151,24 @@ Parses a natural language query into geographic bounding boxes, dates, and disco
 - `POST /api/review/:candidateId`: Submits analyst verification (`confirmed`, `rejected`, `needs_review`).
 - `GET /api/reviews/:candidateId`: Audit review history for a candidate.
 - `GET /api/provenance/:sceneId`: Processing lineage and pipeline audit log.
+
+
+### In-memory cache retention
+
+All caches below use least-recently-used eviction and expire from insertion time,
+not the last read. The Sentinel-2 search cache still honors its original one-hour
+freshness rule and `force_refresh` bypass. Expired entries are removed on access,
+iteration or insertion, so cached upstream fallback also uses fresh records only.
+
+| Cache | Maximum records | TTL |
+|---|---:|---:|
+| Sentinel-2 search | 100 | 1 hour |
+| Preview images | 50 | 24 hours |
+| Band overview rasters | 20 | 1 hour |
+| NDVI/change analyses | 100 | 24 hours |
+| Built-up analyses | 50 | 24 hours |
+
+Change analysis IDs and search-parameter aliases share a single record and
+eviction budget. The analyses list includes each retained analysis once.
+Older IDs can expire or be evicted; re-run the analysis when needed.
+These limits bound record counts, not the byte size of an individual result.
