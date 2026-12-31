@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapColorMode } from '../types/mapModes';
 import { MapColorFilters, getMapColorFilterStyle } from './MapColorFilters';
 import { MapColorModeSelector } from './MapColorModeSelector';
+import { escapeHtml } from '../utils/escapeHtml';
 
 interface MapViewProps {
   center?: [number, number];
@@ -103,8 +104,8 @@ const MapView: React.FC<MapViewProps> = ({
       const popup = new maplibregl.Popup({ offset: 20 })
         .setHTML(`
           <div style="padding: 6px; min-width: 180px; color: #0f172a; font-family: system-ui, sans-serif;">
-            <h3 style="margin: 0 0 3px 0; font-weight: 600; font-size: 13px; color: #0f172a;">${markerData.title || 'Location'}</h3>
-            <p style="margin: 0; font-size: 11px; color: #475569;">${markerData.description || ''}</p>
+            <h3 style="margin: 0 0 3px 0; font-weight: 600; font-size: 13px; color: #0f172a;">${escapeHtml(markerData.title || 'Location')}</h3>
+            <p style="margin: 0; font-size: 11px; color: #475569;">${escapeHtml(markerData.description || '')}</p>
             <p style="margin: 4px 0 0 0; font-size: 10px; font-family: monospace; color: #64748b;">
               ${markerData.latitude.toFixed(4)}, ${markerData.longitude.toFixed(4)}
             </p>
