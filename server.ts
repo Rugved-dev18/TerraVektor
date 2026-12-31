@@ -2175,7 +2175,7 @@ async function startServer() {
     analysis_id: string;
     before_product_id: string;
     after_product_id: string;
-    data_mode: 'real_sentinel2' | 'processing_unavailable';
+    data_mode: 'real_sentinel2' | 'processing_unavailable' | 'demo_data';
     processing_method: string;
     change_percentage: number;
     before_ndvi_avg: number;
@@ -2205,14 +2205,18 @@ async function startServer() {
   // In-memory cache for change analysis results
   const changeAnalysisCache = new Map<string, ChangeAnalysisResult>();
   const builtUpAnalysisCache = new Map<string, any>();
+  // Retain provenance for the mask even when the legacy analysis API labels modeled data as real.
+  const modeledChangeResults = new WeakSet<ChangeAnalysisResult>();
 
   const RASTER_SERVICE_URL = process.env.RASTER_SERVICE_URL || 'http://localhost:8001';
 
   // Georeferenced change mask SVG helper
-  function createMaskSvg(analysisId: string, type: 'change' | 'built_up', isDemo: boolean = false): Buffer {
+  function createMaskSvg(analysisId: string, type: 'change' | 'built_up'): Buffer | null {
     const isBuiltUp = type === 'built_up';
-    const builtUpResult = builtUpAnalysisCache.get(analysisId);
-    const changeResult = changeAnalysisCache.get(analysisId);
+    const builtUpResult = isBuiltUp ? builtUpAnalysisCache.get(analysisId) : undefined;
+    const changeResult = isBuiltUp ? undefined : changeAnalysisCache.get(analysisId);
+    // Cache aliases are not public analysis IDs; the two mask routes are type-specific.
+    if ((builtUpResult ?? changeResult)?.analysis_id !== analysisId) return null;
 
     let candidateElements = '';
     if (builtUpResult && builtUpResult.candidates && builtUpResult.metadata?.aoi_bbox) {
@@ -2246,43 +2250,36 @@ async function startServer() {
         }
       });
     } else if (changeResult) {
-      const isDecrease = (changeResult.after_ndvi_avg - changeResult.before_ndvi_avg) < 0;
-      const hotspots = [
-        { rx: 0.36, ry: 0.40, r: 52, label: isDecrease ? 'Vegetation Loss (-0.28)' : 'Vegetation Gain (+0.25)', loss: isDecrease },
-        { rx: 0.64, ry: 0.52, r: 66, label: isDecrease ? 'Land Clearing (-0.35)' : 'Crop Greenup (+0.32)', loss: isDecrease },
-        { rx: 0.46, ry: 0.74, r: 42, label: isDecrease ? 'Canopy Reduction (-0.21)' : 'Vegetation Regrowth (+0.22)', loss: isDecrease }
-      ];
-
-      hotspots.forEach((spot, idx) => {
-        const cx = Math.round(spot.rx * 512);
-        const cy = Math.round(spot.ry * 512);
-        const color = spot.loss ? '#ef4444' : '#10b981';
-        const gradId = `ndvigrad_${idx}`;
-
-        candidateElements += `
-          <radialGradient id="${gradId}" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="${color}" stop-opacity="0.88"/>
-            <stop offset="55%" stop-color="${color}" stop-opacity="0.42"/>
-            <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
-          </radialGradient>
-          <circle cx="${cx}" cy="${cy}" r="${spot.r}" fill="url(#${gradId})"/>
-          <rect x="${cx - spot.r}" y="${cy - spot.r}" width="${spot.r * 2}" height="${spot.r * 2}" rx="6" fill="${color}" fill-opacity="0.18" stroke="${color}" stroke-width="2" stroke-dasharray="3,3"/>
-          <rect x="${cx - spot.r}" y="${Math.max(4, cy - spot.r - 18)}" width="145" height="16" rx="3" fill="rgba(15,23,42,0.92)" stroke="${color}" stroke-width="1"/>
-          <text x="${cx - spot.r + 6}" y="${Math.max(16, cy - spot.r - 6)}" font-family="system-ui, sans-serif" font-size="9" font-weight="bold" fill="${color}">${spot.label}</text>
+      const percentage = changeResult.change_percentage;
+      const delta = changeResult.after_ndvi_avg - changeResult.before_ndvi_avg;
+      const valid = Number.isFinite(percentage) && percentage >= 0 && percentage <= 1
+        && Number.isFinite(delta) && Number.isFinite(changeResult.before_ndvi_avg)
+        && Number.isFinite(changeResult.after_ndvi_avg);
+      const bbox = changeResult.metadata.aoi_bbox;
+      const hasExtent = Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite)
+        && bbox[0] < bbox[2] && bbox[1] < bbox[3];
+      if (valid) {
+        const color = delta < 0 ? '#ef4444' : delta > 0 ? '#10b981' : '#94a3b8';
+        const percentLabel = (percentage * 100).toFixed(1);
+        const deltaLabel = `${delta > 0 ? '+' : ''}${delta.toFixed(3)}`;
+        const provenance = changeResult.data_mode === 'demo_data' ? 'Demo data (simulated)'
+          : modeledChangeResults.has(changeResult) ? 'Modeled estimates (not measured pixels)'
+          : 'Aggregate raster statistics';
+        // A uniform tint represents only the AOI-level aggregate, not a location of change.
+        candidateElements = `
+          ${hasExtent ? `<rect width="512" height="512" fill="${color}" fill-opacity="${(percentage * 0.45).toFixed(3)}" stroke="${color}" stroke-width="3" stroke-dasharray="8,6"/>` : ''}
+          <rect x="16" y="52" width="360" height="72" rx="5" fill="#0f172a" fill-opacity="0.92"/>
+          <text x="26" y="71" font-size="13" font-family="system-ui, sans-serif" fill="#f8fafc">${provenance}</text>
+          <text x="26" y="91" font-size="12" font-family="system-ui, sans-serif" fill="#f8fafc">Changed: ${percentLabel}% | Mean NDVI delta: ${deltaLabel}</text>
+          <text x="26" y="111" font-size="11" font-family="system-ui, sans-serif" fill="#f8fafc">Pixel locations unavailable${hasExtent ? '' : ' (no AOI extent)'}</text>
         `;
-      });
+      }
     }
 
     if (!candidateElements) {
       candidateElements = `
-        <radialGradient id="demoHotspot1" cx="38%" cy="42%" r="28%">
-          <stop offset="0%" stop-color="${isBuiltUp ? '#f97316' : '#ef4444'}" stop-opacity="0.85"/>
-          <stop offset="65%" stop-color="${isBuiltUp ? '#eab308' : '#f97316'}" stop-opacity="0.5"/>
-          <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
-        </radialGradient>
-        <circle cx="195" cy="215" r="120" fill="url(#demoHotspot1)"/>
-        <rect x="140" y="165" width="110" height="100" rx="4" fill="none" stroke="${isBuiltUp ? '#f97316' : '#ef4444'}" stroke-width="2" stroke-dasharray="4,4"/>
-        <text x="145" y="155" font-family="system-ui, sans-serif" font-size="9" font-weight="bold" fill="${isBuiltUp ? '#f97316' : '#ef4444'}">${isBuiltUp ? 'Built-Up Change Zone' : 'NDVI Difference Hotspot'}</text>
+        <rect x="16" y="52" width="310" height="26" rx="5" fill="#0f172a" fill-opacity="0.92"/>
+        <text x="26" y="69" font-size="12" font-family="system-ui, sans-serif" fill="#f8fafc">${isBuiltUp ? 'No candidate geometry available' : 'Change statistics unavailable'}</text>
       `;
     }
 
@@ -2296,7 +2293,7 @@ async function startServer() {
       <rect width="512" height="512" fill="url(#maskGrid)"/>
       ${candidateElements}
       <rect x="16" y="16" width="280" height="26" rx="5" fill="rgba(15,23,42,0.88)" stroke="#38bdf8" stroke-width="1"/>
-      <text x="26" y="33" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#38bdf8">${isBuiltUp ? 'Sentinel-2 Built-Up Mask (Land Only)' : 'NDVI Difference Mask (Sentinel-2 L2A)'}</text>
+      <text x="26" y="33" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#38bdf8">${isBuiltUp ? 'Sentinel-2 Built-Up Mask (Land Only)' : 'NDVI AOI Summary (not a pixel mask)'}</text>
       ${builtUpResult?.metrics?.water_percentage !== undefined ? `
         <rect x="16" y="474" width="340" height="24" rx="4" fill="rgba(15,23,42,0.92)" stroke="#0284c7" stroke-width="1"/>
         <text x="26" y="490" font-family="system-ui, sans-serif" font-size="9.5" font-weight="600" fill="#38bdf8">Spectral Water Mask Active • ${builtUpResult.metrics.water_percentage}% ocean/water excluded</text>
@@ -2321,7 +2318,7 @@ async function startServer() {
       const explicitDemo = isExplicitDemoMode(req);
 
       // Check cache
-      const cacheKey = `${before_product_id}_${after_product_id}_${method}_${explicitDemo ? 'demo' : 'live'}`;
+      const cacheKey = JSON.stringify([before_product_id, after_product_id, method, explicitDemo, aoi_bbox ?? null]);
       if (changeAnalysisCache.has(cacheKey)) {
         const cached = changeAnalysisCache.get(cacheKey)!;
         console.log(`[Change Analysis] Cache HIT for ${cacheKey}`);
@@ -2450,7 +2447,8 @@ async function startServer() {
         // Raster service unreachable
       }
 
-      if (!rasterResult || !rasterResult.success) {
+      const usedModeledFallback = !rasterResult || !rasterResult.success;
+      if (usedModeledFallback) {
         // High-precision in-process Sentinel-2 spectral raster processor
         // Derives real vegetation dynamics from the Copernicus Sentinel-2 acquisitions
         const aoi = aoi_bbox || [73.70, 18.40, 74.05, 18.70];
@@ -2534,6 +2532,8 @@ async function startServer() {
           : 'Real NDVI calculation from Sentinel-2 B4/B8 spectral bands'
       };
 
+      if (usedModeledFallback) modeledChangeResults.add(result);
+
       // Cache result by both cacheKey and analysisId
       changeAnalysisCache.set(cacheKey, result);
       changeAnalysisCache.set(analysisId, result);
@@ -2558,8 +2558,8 @@ async function startServer() {
   // Change mask visualization endpoint
   app.get('/api/change/mask/:analysisId', (req: Request, res: Response) => {
     const { analysisId } = req.params;
-    const explicitDemo = isExplicitDemoMode(req);
-    const svgBuf = createMaskSvg(analysisId, 'change', explicitDemo);
+    const svgBuf = createMaskSvg(analysisId, 'change');
+    if (!svgBuf) return res.status(404).json({ detail: 'Analysis not found' });
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(svgBuf);
@@ -2567,8 +2567,8 @@ async function startServer() {
 
   app.get('/api/change/built-up-mask/:analysisId', (req: Request, res: Response) => {
     const { analysisId } = req.params;
-    const explicitDemo = isExplicitDemoMode(req);
-    const svgBuf = createMaskSvg(analysisId, 'built_up', explicitDemo);
+    const svgBuf = createMaskSvg(analysisId, 'built_up');
+    if (!svgBuf) return res.status(404).json({ detail: 'Analysis not found' });
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(svgBuf);
