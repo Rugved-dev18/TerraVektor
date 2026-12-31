@@ -13,11 +13,22 @@ Copy `.env.example` to `.env` if local environment overrides are needed:
 cp .env.example .env
 ```
 
-Key environment variables:
-- `PORT`: Server port (default: `3000`)
+Key environment variables (see `.env.example` for the full list with comments). Server variables are read by `server.ts` via `process.env`; client variables are read in `src/` via `import.meta.env` and are exposed to the browser, so do not put secrets in them.
+
+Server variables (`process.env` in `server.ts`):
+- `PORT`: Server port. Takes precedence over `RENDER_PORT`; when neither is set, the server falls back to `3000`.
+- `RENDER_PORT`: Port provided by Render. Used only when `PORT` is not set.
+- `NODE_ENV`: Set to `production` to serve the built frontend from `dist/`; otherwise the Vite dev server is used.
 - `DEMO_MODE`: Set to `'true'` to force synthetic simulation data without internet connectivity.
+- `VITE_DEMO_MODE`: Also enables demo mode when set to `'true'`. Despite the `VITE_` prefix, it is read server-side via `process.env` in `server.ts` and is not exposed to the client; the frontend demo toggle is separate and uses `localStorage` and the `?demo_mode` URL parameter.
+- `CDSE_ACCESS_TOKEN`: Optional pre-obtained CDSE access token. When set, it is used directly instead of requesting a token with the credentials below.
 - `CDSE_USERNAME` / `CDSE_PASSWORD`: Optional credentials for higher rate limits on Copernicus CDSE.
+- `COPERNICUS_CDSE_CLIENT_ID` / `COPERNICUS_CDSE_CLIENT_SECRET`: CDSE OAuth client credentials. The client ID defaults to `cdse-public` when not set.
 - `RASTER_SERVICE_URL`: URL to external Python raster processing microservice (default: `http://localhost:8001`).
+
+Client variables (`import.meta.env` in `src/`):
+- `VITE_API_URL`: Base URL the frontend uses for API requests.
+- `VITE_GOOGLE_MAPS_API_KEY`: Google Maps API key used to load the map.
 
 ## 3. Dependency Management & Scripts
 

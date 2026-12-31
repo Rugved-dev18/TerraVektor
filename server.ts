@@ -9,6 +9,7 @@ import * as GeoTIFF from 'geotiff';
 import { simplify as turfSimplify } from '@turf/simplify';
 import { polygon as turfPolygon } from '@turf/helpers';
 import { AOI_PRESETS } from './src/features/semantic-search/parser/vocabulary';
+import { isValidGeoJsonPolygon } from './src/utils/geojsonPolygon';
 
 function boundedNumber(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
@@ -1530,7 +1531,13 @@ export async function startServer(port = Number(process.env.PORT || process.env.
 
       const geojson_polygon = body.geojson_polygon;
 
-      if (!bbox && (!geojson_polygon || !geojson_polygon.coordinates)) {
+      if (geojson_polygon != null && !isValidGeoJsonPolygon(geojson_polygon)) {
+        return res.status(400).json({
+          detail: 'geojson_polygon must be a Polygon with closed rings of at least four finite numeric [lon, lat] pairs within longitude [-180, 180] and latitude [-90, 90].'
+        });
+      }
+
+      if (!bbox && !geojson_polygon) {
         return res.status(400).json({
           detail: 'Area of Interest is required. Please provide a bounding box [minLon, minLat, maxLon, maxLat] or GeoJSON polygon.'
         });
@@ -2823,7 +2830,8 @@ export async function startServer(port = Number(process.env.PORT || process.env.
       }
 
       const startDate = `${startYear}-${String(startMonthIdx + 1).padStart(2, '0')}-01`;
-      const endDate = `${endYear}-${String(endMonthIdx + 1).padStart(2, '0')}-28`;
+      const lastDay = new Date(Date.UTC(endYear, endMonthIdx + 1, 0)).getUTCDate();
+      const endDate = `${endYear}-${String(endMonthIdx + 1).padStart(2, '0')}-${lastDay}`;
 
       return { startDate, endDate };
     }
